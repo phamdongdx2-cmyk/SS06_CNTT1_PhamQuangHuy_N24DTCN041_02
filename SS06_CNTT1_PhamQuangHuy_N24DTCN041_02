@@ -1,0 +1,214 @@
+## PHẦN 1: Tầm quan trọng của thứ tự ưu tiên tính toán trong kế toán/tài chính
+
+Trong các hệ thống TMĐT và tài chính, **thứ tự áp dụng các khoản chiết khấu, thuế và phí** quyết định tính chính xác tuyệt đối của dòng tiền.
+
+* **Tránh thất thoát tài chính:** Nếu áp dụng thuế trước khi trừ chiết khấu, doanh nghiệp sẽ tính thừa thuế cho khách hàng (vi phạm pháp luật) hoặc nếu trừ coupon sau khi tính thuế sẽ làm sai lệch doanh thu thực tế.
+* **Đúng logic nghiệp vụ:** Các chương trình giảm giá trực tiếp trên sản phẩm (Product Discount) luôn phải thực hiện trước để xác định giá trị thực của giỏ hàng, làm căn cứ xét điều kiện kích hoạt các mã giảm giá tầng trên (Coupon Code) hoặc ưu đãi thành viên (Loyalty Giảm giá).
+* **Tính nhất quán:** Sai lệch một chữ số thập phân do sai thứ tự hoặc sai kiểu dữ liệu có thể tích tụ thành những khoản chênh lệch khổng lồ khi hệ thống xử lý hàng triệu giao dịch.
+
+---
+
+## PHẦN 2: Nội dung Prompt CoT thiết kế gửi AI
+
+> **[PROMPT KHỞI TẠO CoT]**
+> **Role:** Bạn là một Chuyên gia Phát triển Backend và Kế toán doanh nghiệp chuyên tối ưu các hệ thống lõi thanh toán (Billing/Checkout engine).
+> **Task:** Hãy áp dụng kỹ thuật Chain-of-Thought (Suy luận từng bước) để phân tích và xây dựng thuật toán tính tổng tiền đơn hàng phức tạp cho SpeedyCart theo các yêu cầu sau:
+> 1. **Bước 1 - Phân tích thứ tự:** Phân tích logic nghiệp vụ và sắp xếp thứ tự ưu tiên chuẩn xác nhất cho 6 quy tắc: Tính giá gốc, Giảm giá sản phẩm, Áp dụng Coupon Code, Chiết khấu thành viên, Tính thuế VAT, và Tính phí vận chuyển. Giải thích ngắn gọn tại sao lại sắp xếp như vậy.
+> 2. **Bước 2 - Công thức toán học:** Liệt kê công thức tính cho từng bước.
+> 3. **Bước 3 - Dry-run (Chạy thử nghiệm):** Hãy tính toán bằng tay từng bước với dữ liệu mẫu sau:
+> * Giỏ hàng: 2 sản phẩm A (giá gốc 400.000 VND/sp, giảm giá trực tiếp 10%) và 1 sản phẩm B (giá gốc 300.000 VND, không giảm).
+> * Mã coupon: Giảm thẳng 50.000 VND (áp dụng cho đơn hàng có giá trị sau giảm giá sản phẩm đạt tối thiểu 500.000 VND).
+> * Hạng thành viên: Gold (Giảm 5% tính trên tổng tiền đã trừ coupon).
+> * Khoảng cách giao hàng: 12km. (Cộng phí ship mặc định 30.000 VND cho <10km, mỗi km tiếp theo +5.000 VND. Miễn phí ship nếu tổng tiền sau chiết khấu và trước thuế > 1.000.000 VND).
+> 
+> 
+> 4. **Bước 4 - Triển khai mã nguồn:** Viết class Java `OrderCalculator` chứa phương thức `calculateTotal(Order order)`. Yêu cầu sử dụng kiểu dữ liệu `BigDecimal` để đảm bảo độ chính xác của tiền tệ và tuân thủ các clean code convention.
+> 
+> 
+
+---
+
+## PHẦN 3: Minh chứng chạy thực tế (AI Log Response)
+
+### Bước 1: Phân tích thứ tự thực hiện logic nghiệp vụ
+
+Thứ tự ưu tiên đúng theo quy định kế toán và tài chính phải là:
+
+1. **Tổng tiền gốc (Gross Subtotal):** Tính tổng giá trị chưa giảm của giỏ hàng.
+2. **Giảm giá sản phẩm (Product Discount):** Trừ trực tiếp trên từng item để ra giá trị thực tế của hàng hóa.
+3. **Mã giảm giá (Coupon Code):** Xét điều kiện dựa trên tổng tiền sau khi đã giảm giá sản phẩm.
+4. **Chiết khấu thành viên (Loyalty Discount):** Áp dụng trên số tiền khách hàng thực tế phải trả sau coupon.
+5. **Phí vận chuyển (Shipping Fee):** Cần tính ở bước này vì điều kiện miễn phí ship dựa trên tổng tiền sau chiết khấu và trước thuế.
+6. **Thuế VAT (10%):** Thuế được tính dựa trên giá trị cuối cùng của hàng hóa dịch vụ mà người dùng tiêu dùng (sau tất cả chiết khấu).
+
+---
+
+### Bước 2: Công thức tính chi tiết
+
+* $Subtotal = \sum (Price_{Origin} \times Quantity)$
+* $Price_{AfterProductDiscount} = Subtotal - \sum (Discount_{Product} \times Quantity)$
+* $Price_{AfterCoupon} = Price_{AfterProductDiscount} - Coupon$ (Nếu thỏa mãn điều kiện)
+* $Price_{AfterLoyalty} = Price_{AfterCoupon} \times (1 - Loyalty\%)$
+* $ShippingFee = 30.000 + (Distance - 10) \times 5.000$ (Nếu $Price_{AfterLoyalty} \le 1.000.000$)
+* $VAT = Price_{AfterLoyalty} \times 10\%$
+* $Total = Price_{AfterLoyalty} + VAT + ShippingFee$
+
+---
+
+### Bước 3: Dry-run (Chạy thử nghiệm bằng tay)
+
+* **1. Tổng tiền gốc:**
+
+$$\text{Sản phẩm A: } 400.000 \times 2 = 800.000 \text{ VND}$$
+
+
+$$\text{Sản phẩm B: } 300.000 \times 1 = 300.000 \text{ VND}$$
+
+
+$$\rightarrow \text{Tổng gốc} = 1.100.000 \text{ VND}$$
+
+
+* **2. Giảm giá sản phẩm:**
+
+$$\text{Giảm giá sản phẩm A: } 800.000 \times 10\% = 800.000 \times 0.1 = 80.000 \text{ VND}$$
+
+
+$$\rightarrow \text{Tổng sau giảm giá sản phẩm} = 1.100.000 - 80.000 = 1.020.000 \text{ VND}$$
+
+
+* **3. Áp dụng Mã giảm giá (Coupon):**
+Do $1.020.000 \ge 500.000 \text{ VND}$ $\rightarrow$ Đủ điều kiện áp dụng coupon giảm 50.000 VND.
+
+$$\rightarrow \text{Tổng sau coupon} = 1.020.000 - 50.000 = 970.000 \text{ VND}$$
+
+
+* **4. Chiết khấu thành viên (Gold - 5%):**
+
+$$\text{Tiền giảm hạng Gold} = 970.000 \times 5\% = 48.500 \text{ VND}$$
+
+
+$$\rightarrow \text{Tổng sau chiết khấu loyalty} = 970.000 - 48.500 = 921.500 \text{ VND}$$
+
+
+* **5. Phí vận chuyển (Shipping Fee):**
+Do tổng tiền sau chiết khấu trước thuế là $921.500 \text{ VND} \le 1.000.000 \text{ VND}$ nên **không được miễn phí ship**.
+Khoảng cách: 12km (vượt 2km so với mốc 10km đầu).
+
+$$\text{Shipping Fee} = 30.000 + (12 - 10) \times 5.000 = 40.000 \text{ VND}$$
+
+
+* **6. Tính thuế VAT (10%):**
+
+$$\text{Thuế VAT} = 921.500 \times 10\% = 92.150 \text{ VND}$$
+
+
+* **7. Tổng chi phí cuối cùng:**
+
+$$\text{Total} = 921.500 + 92.150 + 40.000 = 1.053.650 \text{ VND}$$
+
+
+
+---
+
+### Bước 4: Triển khai Class Java `OrderCalculator` với `BigDecimal`
+
+```java
+package com.speedycart.service;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.List;
+
+public class OrderCalculator {
+
+    public static class OrderItem {
+        private BigDecimal originalPrice;
+        private double discountPercent; // Ví dụ: 10% truyền vào là 10.0
+        private int quantity;
+
+        public OrderItem(BigDecimal originalPrice, double discountPercent, int quantity) {
+            this.originalPrice = originalPrice;
+            this.discountPercent = discountPercent;
+            this.quantity = quantity;
+        }
+
+        public BigDecimal getOriginalPrice() { return originalPrice; }
+        public double getDiscountPercent() { return discountPercent; }
+        public int getQuantity() { return quantity; }
+    }
+
+    public static class Order {
+        private List<OrderItem> items;
+        private BigDecimal couponDiscount;
+        private BigDecimal couponMinOrderCondition;
+        private String loyaltyTier; // "GOLD", "PLATINUM", etc.
+        private double shippingDistance;
+
+        public Order(List<OrderItem> items, BigDecimal couponDiscount, BigDecimal couponMinOrderCondition, String loyaltyTier, double shippingDistance) {
+            this.items = items;
+            this.couponDiscount = couponDiscount;
+            this.couponMinOrderCondition = couponMinOrderCondition;
+            this.loyaltyTier = loyaltyTier;
+            this.shippingDistance = shippingDistance;
+        }
+
+        public List<OrderItem> getItems() { return items; }
+        public BigDecimal getCouponDiscount() { return couponDiscount; }
+        public BigDecimal getCouponMinOrderCondition() { return couponMinOrderCondition; }
+        public String getLoyaltyTier() { return loyaltyTier; }
+        public double getShippingDistance() { return shippingDistance; }
+    }
+
+    public BigDecimal calculateTotal(Order order) {
+        BigDecimal totalAfterProductDiscount = BigDecimal.ZERO;
+
+        // 1 & 2. Tính tổng tiền sau khi trừ giảm giá trực tiếp trên sản phẩm
+        for (OrderItem item : order.getItems()) {
+            BigDecimal itemTotalOriginal = item.getOriginalPrice().multiply(BigDecimal.valueOf(item.getQuantity()));
+            BigDecimal productDiscountPercent = BigDecimal.valueOf(item.getDiscountPercent()).divide(BigDecimal.valueOf(100));
+            BigDecimal itemDiscountAmount = itemTotalOriginal.multiply(productDiscountPercent);
+            BigDecimal itemTotalAfterDiscount = itemTotalOriginal.subtract(itemDiscountAmount);
+            
+            totalAfterProductDiscount = totalAfterProductDiscount.add(itemTotalAfterDiscount);
+        }
+
+        // 3. Áp dụng Mã giảm giá (Coupon Code)
+        BigDecimal totalAfterCoupon = totalAfterProductDiscount;
+        if (totalAfterProductDiscount.compareTo(order.getCouponMinOrderCondition()) >= 0) {
+            totalAfterCoupon = totalAfterProductDiscount.subtract(order.getCouponDiscount());
+        }
+
+        // 4. Áp dụng Chiết khấu thành viên (Loyalty)
+        double loyaltyRate = 0.0;
+        if ("GOLD".equalsIgnoreCase(order.getLoyaltyTier())) {
+            loyaltyRate = 0.05;
+        } else if ("PLATINUM".equalsIgnoreCase(order.getLoyaltyTier())) {
+            loyaltyRate = 0.10;
+        }
+        BigDecimal loyaltyDiscountAmount = totalAfterCoupon.multiply(BigDecimal.valueOf(loyaltyRate));
+        BigDecimal totalAfterLoyalty = totalAfterCoupon.subtract(loyaltyDiscountAmount);
+
+        // 5. Tính Phí vận chuyển (Shipping Fee)
+        BigDecimal shippingFee = BigDecimal.ZERO;
+        // Miễn phí ship nếu tổng tiền sau chiết khấu trước thuế lớn hơn 1.000.000 VND
+        if (totalAfterLoyalty.compareTo(new BigDecimal("1000000")) <= 0) {
+            double distance = order.getShippingDistance();
+            if (distance <= 10.0) {
+                shippingFee = new BigDecimal("30000");
+            } else {
+                double extraKm = Math.ceil(distance - 10.0);
+                shippingFee = new BigDecimal("30000").add(BigDecimal.valueOf(extraKm).multiply(new BigDecimal("5000")));
+            }
+        }
+
+        // 6. Cộng Thuế VAT (10% tính trên tổng tiền sau chiết khấu)
+        BigDecimal vatAmount = totalAfterLoyalty.multiply(new BigDecimal("0.10"));
+
+        // 7. Tổng số tiền cuối cùng cần thanh toán
+        BigDecimal finalTotal = totalAfterLoyalty.add(vatAmount).add(shippingFee);
+
+        return finalTotal.setScale(0, RoundingMode.HALF_UP); // Làm tròn số tiền về hàng đơn vị VND
+    }
+}
+
+```
